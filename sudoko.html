@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sudoku</title>
+    <style>
+      :root {
+        --cell: 44px;
+        --thin: 1px;
+        --thick: 3px;
+        --given-bg: #eef3ff;
+        --invalid-bg: #ffe9e9;
+        --accent: #2c3e50;
+        --grid: #bdbdbd;
+        --grid-strong: #333333;
+      }
+
+      body {
+        font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial,
+          sans-serif;
+        background: #f7f7f9;
+        color: #222;
+        margin: 0;
+        padding: 24px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 100vh;
+      }
+
+      .app {
+        width: max-content;
+        background: #fff;
+        border-radius: 12px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+        padding: 16px 16px 12px;
+      }
+
+      h1 {
+        font-size: 18px;
+        margin: 0 0 12px 2px;
+        color: var(--accent);
+        letter-spacing: 0.2px;
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(9, var(--cell));
+        grid-template-rows: repeat(9, var(--cell));
+        background: #fff;
+        border: var(--thick) solid var(--grid-strong);
+      }
+
+      .cell {
+        width: var(--cell);
+        height: var(--cell);
+        border: var(--thin) solid var(--grid);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      input.sudoku {
+        width: calc(var(--cell) - 2px);
+        height: calc(var(--cell) - 2px);
+        border: none;
+        outline: none;
+        text-align: center;
+        font-size: 20px;
+        background: transparent;
+        color: #111;
+        caret-color: #3b82f6;
+      }
+
+      input.sudoku:disabled,
+      input.sudoku[readonly] {
+        background: var(--given-bg);
+        font-weight: 600;
+        color: #1f2937;
+        cursor: default;
+      }
+
+      input.sudoku.invalid {
+        background: var(--invalid-bg);
+        color: #b91c1c;
+      }
+
+      .thick-top {
+        border-top: var(--thick) solid var(--grid-strong) !important;
+      }
+      .thick-left {
+        border-left: var(--thick) solid var(--grid-strong) !important;
+      }
+      .thick-right {
+        border-right: var(--thick) solid var(--grid-strong) !important;
+      }
+      .thick-bottom {
+        border-bottom: var(--thick) solid var(--grid-strong) !important;
+      }
+
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 12px;
+      }
+
+      button {
+        padding: 8px 12px;
+        font-size: 14px;
+        border: 1px solid #cfd3da;
+        border-radius: 8px;
+        background: #fff;
+        color: #111827;
+        cursor: pointer;
+        transition: background 0.15s, box-shadow 0.15s, transform 0.02s;
+      }
+      button:hover {
+        background: #f3f4f6;
+      }
+      button:active {
+        transform: translateY(1px);
+      }
+      button.primary {
+        background: #2563eb;
+        color: #fff;
+        border-color: #2563eb;
+      }
+      button.primary:hover {
+        background: #1d4ed8;
+      }
+
+      .bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-top: 12px;
+        color: #374151;
+        min-height: 24px;
+      }
+      .msg {
+        font-size: 13px;
+      }
+      .footer {
+        font-size: 12px;
+        color: #6b7280;
+        margin-top: 8px;
+        text-align: right;
+      }
+
+      @media (max-width: 480px) {
+        :root {
+          --cell: 38px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <h1>Sudoku</h1>
+      <div id="grid" class="grid" aria-label="Sudoku grid"></div>
+      <div class="controls">
+        <button id="btn-new">New</button>
+        <button id="btn-reset">Reset</button>
+        <button id="btn-clear">Clear</button>
+        <button id="btn-check">Check</button>
+        <button id="btn-solve" class="primary">Solve</button>
+      </div>
+      <div class="bar">
+        <div id="msg" class="msg"></div>
+        <div class="footer" id="status"></div>
+      </div>
+    </div>
+
+    <script>
+      (function () {
+        "use strict";
+
+        const gridEl = document.getElementById("grid");
+        const msgEl = document.getElementById("msg");
+        const statusEl = document.getElementById("status");
+
+        const btnNew = document.getElementById("btn-new");
+        const btnReset = document.getElementById("btn-reset");
+        const btnClear = document.getElementById("btn-clear");
+        const btnCheck = document.getElementById("btn-check");
+        const btnSolve = document.getElementById("btn-solve");
+
+        // Sample mid-level puzzles ('.' means empty)
+        const puzzles = [
+          // Classic
+          "53..7...." +
+            "6..195..." +
+            ".98....6." +
+            "8...6...3" +
+            "4..8.3..1" +
+            "7...2...6" +
+            ".6....28." +
+            "...419..5" +
+            "....8..79",
+          // Medium
+          "6..874..3" +
+            "2....1..." +
+            "...9...6." +
+            ".....9.1." +
+            "3...2...4" +
+            ".2.5....." +
+            ".4...3..." +
+            "...6....8" +
+            "1..348..6",
+          // Medium
+          "1..9..2.." +
+            ".7..1.8.." +
+            "...7..3.." +
+            "....2.5.." +
+            "3.8...4.9" +
+            "..6.3...." +
+            "..4..8..." +
+            "..2.6..7." +
+            "..5..1..3",
+          // Slightly easier
+          "8..9...3." +
+            ".1..4..8." +
+            ".3....9.." +
+            "..4.3...." +
+            "....8...." +
+            "....6.5.." +
+            "..5....4." +
+            ".2..1..6." +
+            ".6...7..2",
+          // Another medium
+          "..3.2.6.." +
+            "9..3.5..1" +
+            "..18.64.." +
+            "..81.29.." +
+            "7.......8" +
+            "..67.82.." +
+            "..26.95.." +
+            "8..2.3..9" +
+            "..5.1.3..",
+        ];
+
+        let givenMask = createMatrix(false);
+        let originalGrid = createMatrix(0);
+
+        generateGrid();
+        loadRandomPuzzle();
+
+        // Event listeners
+        btnNew.addEventListener("click", loadRandomPuzzle);
+        btnReset.addEventListener("click", () =>
+          setGrid(originalGrid, givenMask)
+        );
+        btnClear.addEventListener("click", clearUserEntries);
+        btnCheck.addEventListener("click", () => {
+          const conflicts = updateValidation();
+          if (conflicts > 0) {
+            setMessage(
+              "Conflicts highlighted. Fix duplicates in rows, columns, or boxes."
+            );
+          } else {
+            const anyEmpty = hasEmptyCells();
+            setMessage(anyEmpty ? "No conflicts so far!" : "Looks good!");
+          }
+        });
+        btnSolve.addEventListener("click", onSolve);
+
+        // Grid generator
+        function generateGrid() {
+          gridEl.innerHTML = "";
+          for (let row = 0; row < 9; row++) {
+            for (let col = 0; col < 9; col++) {
+              const wrapper = document.createElement("div");
+              wrapper.className = "cell";
+              if (row % 3 === 0) wrapper.classList.add("thick-top");
+              if (col % 3 === 0) wrapper.classList.add("thick-left");
+              if (row === 8) wrapper.classList.add("thick-bottom");
+              if (col === 8) wrapper.classList.add("thick-right");
+
+              const input = document.createElement("input");
+              input.type = "text";
+              input.inputMode = "numeric";
+              input.autocomplete = "off";
+              input.maxLength = 1;
+              input.className = "sudoku";
+              input.dataset.row = String(row);
+              input.dataset.col = String(col);
+
+              input.addEventListener("input", onCellInput);
+              input.addEventListener("keydown", onCellKeyDown);
+              input.addEventListener("focus", () => input.select());
+
+              wrapper.appendChild(input);
+              gridEl.appendChild(wrapper);
+            }
+          }
+        }
+
+        function onCellKeyDown(e) {
+          const key = e.key;
+          if (
+            key === "Backspace" ||
+            key === "Delete" ||
+            key === "Tab" ||
+            key === "Enter" ||
+            key === "ArrowLeft" ||
+            key === "ArrowRight" ||
+            key === "ArrowUp" ||
+            key === "ArrowDown"
+          ) {
+            if (key === "Enter") focusNextCell(e.target);
+            return;
+          }
+          if (!/^[1-9]$/.test(key)) {
+            if (key.length === 1) e.preventDefault();
+          }
+        }
+
+        function onCellInput(e) {
+          const input = e.target;
+          if (input.readOnly) return;
+
+          let v = String(input.value || "");
+          v = v.replace(/[^1-9]/g, "");
+          if (v.length > 1) v = v.slice(-1);
+          input.value = v;
+
+          updateValidation();
+          if (v) focusNextCell(input);
+        }
+
+        function focusNextCell(input) {
+          const row = Number(input.dataset.row);
+          const col = Number(input.dataset.col);
+          const idx = row * 9 + col;
+          const all = gridEl.querySelectorAll("input.sudoku");
+          const next = all[idx + 1];
+          if (next) next.focus();
+        }
+
+        function createMatrix(fill) {
+          const arr = new Array(9);
+          for (let r = 0; r < 9; r++) {
+            arr[r] = new Array(9);
+            for (let c = 0; c < 9; c++)
+              arr[r][c] = typeof fill === "function" ? fill(r, c) : fill;
+          }
+          return arr;
+        }
+
+        function readGrid() {
+          const cells = gridEl.querySelectorAll("input.sudoku");
+          const grid = createMatrix(0);
+          cells.forEach((input) => {
+            const r = Number(input.dataset.row);
+            const c = Number(input.dataset.col);
+            const v = input.value ? Number(input.value) : 0;
+            grid[r][c] = v;
+          });
+          return grid;
+        }
+
+        function setGrid(grid, givenMaskLocal) {
+          const cells = gridEl.querySelectorAll("input.sudoku");
+          cells.forEach((input) => {
+            const r = Number(input.dataset.row);
+            const c = Number(input.dataset.col);
+            const v = grid[r][c];
+            const isGiven = givenMaskLocal
+              ? !!givenMaskLocal[r][c]
+              : input.readOnly;
+
+            input.value = v ? String(v) : "";
+            input.readOnly = !!isGiven;
+            input.classList.toggle("invalid", false);
+          });
+          givenMask = givenMaskLocal
+            ? givenMaskLocal.map((row) => row.slice())
+            : givenMask;
+          updateValidation();
+          updateStatus();
+          clearMessage();
+        }
+
+        function setMessage(text) {
+          msgEl.textContent = text || "";
+        }
+        function clearMessage() {
+          setMessage("");
+        }
+
+        function updateStatus() {
+          const grid = readGrid();
+          let filled = 0;
+          let empty = 0;
+          for (let r = 0; r < 9; r++) {
+            for (let c = 0; c < 9; c++) {
+              if (grid[r][c] > 0) filled++;
+              else empty++;
+            }
+          }
+          statusEl.textContent = filled + "/81 filled";
+        }
+
+        function puzzleToGrid(str) {
+          const grid = createMatrix(0);
+          const mask = createMatrix(false);
+          for (let i = 0; i < 81; i++) {
+            const ch = str[i] || ".";
+            const r = Math.floor(i / 9);
+            const c = i % 9;
+            const v = ch >= "1" && ch <= "9" ? Number(ch) : 0;
+            grid[r][c] = v;
+            mask[r][c] = v !== 0;
+          }
+          return { grid, mask };
+        }
+
+        function loadRandomPuzzle() {
+          const pick = puzzles[Math.floor(Math.random() * puzzles.length)];
+          const parsed = puzzleToGrid(pick);
+          originalGrid = parsed.grid;
+          givenMask = parsed.mask;
+          setGrid(originalGrid, givenMask);
+          setMessage("New puzzle loaded. Have fun!");
+        }
+
+        function clearUserEntries() {
+          const cells = gridEl.querySelectorAll("input.sudoku");
+          cells.forEach((input) => {
+            if (!input.readOnly) input.value = "";
+            input.classList.toggle("invalid", false);
+          });
+          updateValidation();
+          setMessage("Cleared your entries.");
+        }
+
+        function hasEmptyCells() {
+          const grid = readGrid();
+          for (let r = 0; r < 9; r++) {
+            for (let c = 0; c < 9; c++) if (grid[r][c] === 0) return true;
+          }
+          return false;
+        }
+
+        function getInput(r, c) {
+          return gridEl.querySelector(
+            'input.sudoku[data-row="' + r + '"][data-col="' + c + '"]'
+          );
+        }
+
+        function updateValidation() {
+          const grid = readGrid();
+          const mark = new Set();
+
+          // Rows
+          for (let r = 0; r < 9; r++) {
+            const seen = new Map();
+            for (let c = 0; c < 9; c++) {
+              const v = grid[r][c];
+              if (v === 0) continue;
+              const list = seen.get(v) || [];
+              list.push([r, c]);
+              seen.set(v, list);
+            }
+            for (const [v, arr] of seen.entries()) {
+              if (arr.length > 1)
+                arr.forEach(([rr, cc]) => mark.add(rr + "," + cc));
+            }
+          }
+
+          // Columns
+          for (let c = 0; c < 9; c++) {
+            const seen = new Map();
+            for (let r = 0; r < 9; r++) {
+              const v = grid[r][c];
+              if (v === 0) continue;
+              const list = seen.get(v) || [];
+              list.push([r, c]);
+              seen.set(v, list);
+            }
+            for (const [v, arr] of seen.entries()) {
+              if (arr.length > 1)
+                arr.forEach(([rr, cc]) => mark.add(rr + "," + cc));
+            }
+          }
+
+          // Boxes
+          for (let br = 0; br < 3; br++) {
+            for (let bc = 0; bc < 3; bc++) {
+              const seen = new Map();
+              for (let r = br * 3; r < br * 3 + 3; r++) {
+                for (let c = bc * 3; c < bc * 3 + 3; c++) {
+                  const v = grid[r][c];
+                  if (v === 0) continue;
+                  const list = seen.get(v) || [];
+                  list.push([r, c]);
+                  seen.set(v, list);
+                }
+              }
+              for (const [v, arr] of seen.entries()) {
+                if (arr.length > 1)
+                  arr.forEach(([rr, cc]) => mark.add(rr + "," + cc));
+              }
+            }
+          }
+
+          // Apply
+          const cells = gridEl.querySelectorAll("input.sudoku");
+          cells.forEach((input) => input.classList.toggle("invalid", false));
+          mark.forEach((key) => {
+            const [r, c] = key.split(",").map(Number);
+            const el = getInput(r, c);
+            if (el && !el.readOnly) el.classList.add("invalid");
+          });
+
+          updateStatus();
+          return mark.size;
+        }
+
+        function onSolve() {
+          const conflicts = updateValidation();
+          if (conflicts > 0) {
+            setMessage("Please resolve conflicts before solving.");
+            return;
+          }
+
+          const grid = readGrid();
+          const solution = cloneMatrix(grid);
+          const ok = solveSudoku(solution);
+          if (!ok) {
+            setMessage("No solution from current state.");
+            return;
+          }
+
+          setGrid(solution, givenMask);
+          setMessage("Solved!");
+        }
+
+        function cloneMatrix(m) {
+          return m.map((row) => row.slice());
+        }
+
+        function findEmpty(grid) {
+          for (let r = 0; r < 9; r++) {
+            for (let c = 0; c < 9; c++) if (grid[r][c] === 0) return [r, c];
+          }
+          return null;
+        }
+
+        function isSafe(grid, row, col, num) {
+          for (let i = 0; i < 9; i++) {
+            if (grid[row][i] === num) return false;
+            if (grid[i][col] === num) return false;
+          }
+          const br = Math.floor(row / 3) * 3;
+          const bc = Math.floor(col / 3) * 3;
+          for (let r = br; r < br + 3; r++) {
+            for (let c = bc; c < bc + 3; c++)
+              if (grid[r][c] === num) return false;
+          }
+          return true;
+        }
+
+        function solveSudoku(grid) {
+          const empty = findEmpty(grid);
+          if (!empty) return true;
+          const [row, col] = empty;
+          for (let num = 1; num <= 9; num++) {
+            if (isSafe(grid, row, col, num)) {
+              grid[row][col] = num;
+              if (solveSudoku(grid)) return true;
+              grid[row][col] = 0;
+            }
+          }
+          return false;
+        }
+      })();
+    </script>
+  </body>
+</html>
